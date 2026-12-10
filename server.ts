@@ -37,6 +37,7 @@ interface RoomRecord {
   createdAt: number;
   expiresAt: number;
   peers: Map<string, RoomPeer>;
+  emptyGraceTimer?: ReturnType<typeof setTimeout> | null;
 }
 
 interface ClientMeta {
@@ -115,7 +116,7 @@ function broadcastRoomState(room: RoomRecord, excludeDeviceId?: string): void {
   }
 }
 
-function removeClientFromRoom(ws: WebSocket): void {
+function removeClientFromRoom(ws: WebSocket, explicitLeave = false): void {
   const meta = clientMetaMap.get(ws);
   if (!meta || !meta.roomCode || !meta.deviceId) return;
 
@@ -124,11 +125,24 @@ function removeClientFromRoom(ws: WebSocket): void {
   meta.roomCode = null;
 
   if (!room) return;
-  const existed = room.peers.delete(removedDeviceId);
-  if (!existed) return;
+  const existingPeer = room.peers.get(removedDeviceId);
+  if (!existingPeer || existingPeer.ws !== ws) return;
+
+  room.peers.delete(removedDeviceId);
 
   if (room.peers.size === 0) {
-    rooms.delete(room.code);
+    if (explicitLeave) {
+      if (room.emptyGraceTimer) clearTimeout(room.emptyGraceTimer);
+      rooms.delete(room.code);
+    } else if (!room.emptyGraceTimer) {
+      room.emptyGraceTimer = setTimeout(() => {
+        const current = rooms.get(room.code);
+        if (current && current.peers.size === 0) {
+          rooms.delete(room.code);
+        }
+      }, 25_000);
+      room.emptyGraceTimer.unref();
+    }
     return;
   }
 
@@ -144,6 +158,7 @@ function removeClientFromRoom(ws: WebSocket): void {
       type: 'peer_left',
       code: room.code,
       deviceId: removedDeviceId,
+      reason: explicitLeave ? 'left' : 'disconnect',
       hostDeviceId: room.hostDeviceId,
       peers: serializePeers(room),
     });
@@ -333,7 +348,7 @@ async function startServer() {
           return;
         }
 
-        removeClientFromRoom(ws);
+        removeClientFromRoom(ws, true);
 
         const code = generateRoomCode();
         const createdAt = Date.now();
@@ -415,7 +430,12 @@ async function startServer() {
         }
 
         if (meta.roomCode && meta.roomCode !== code) {
-          removeClientFromRoom(ws);
+          removeClientFromRoom(ws, true);
+        }
+
+        if (room.emptyGraceTimer) {
+          clearTimeout(room.emptyGraceTimer);
+          room.emptyGraceTimer = null;
         }
 
         const joinedPeer: RoomPeer = {
@@ -484,7 +504,7 @@ async function startServer() {
       }
 
       if (type === 'leave_room') {
-        removeClientFromRoom(ws);
+        removeClientFromRoom(ws, true);
         return;
       }
 

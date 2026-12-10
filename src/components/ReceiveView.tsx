@@ -89,15 +89,15 @@ export const ReceiveView: React.FC<ReceiveViewProps> = ({
   const [copiedOffer, setCopiedOffer] = useState(false);
   const [answerDraft, setAnswerDraft] = useState('');
   const [pairTab, setPairTab] = useState<'online' | 'offline'>(
-    !isOnline || !signalingOpen ? 'offline' : 'online'
+    !isOnline ? 'offline' : 'online'
   );
   const [remainingMinutes, setRemainingMinutes] = useState<number>(45);
 
   useEffect(() => {
-    if (!isOnline || !signalingOpen) {
+    if (!isOnline) {
       setPairTab('offline');
     }
-  }, [isOnline, signalingOpen]);
+  }, [isOnline]);
 
   useEffect(() => {
     if (pairTab === 'offline' && offlinePairing.stage === 'idle') {
@@ -211,7 +211,7 @@ export const ReceiveView: React.FC<ReceiveViewProps> = ({
             <button
               type="button"
               onClick={onStartNewSession}
-              disabled={!isOnline || !signalingOpen}
+              disabled={!isOnline}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold italic text-[#0B1F4D] hover:border-[#1D4ED8] hover:bg-[#EFF6FF] disabled:opacity-45 transition-colors"
             >
               <RefreshCw className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
@@ -307,9 +307,9 @@ export const ReceiveView: React.FC<ReceiveViewProps> = ({
                 type="button"
                 onClick={() => {
                   setPairTab('online');
-                  if (!room && isOnline && signalingOpen) onStartNewSession();
+                  if (!room && isOnline) onStartNewSession();
                 }}
-                disabled={!isOnline || !signalingOpen}
+                disabled={!isOnline}
                 className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-bold italic transition-colors ${
                   pairTab === 'online'
                     ? 'bg-[#1D4ED8] text-white shadow-xs'

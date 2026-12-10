@@ -46,6 +46,8 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const [cameraActive, setCameraActive] = useState(false);
   const [manualCode, setManualCode] = useState('');
   const [retrySeed, setRetrySeed] = useState(0);
+  const onCodeDetectedRef = useRef(onCodeDetected);
+  onCodeDetectedRef.current = onCodeDetected;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -120,12 +122,12 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           if (ctx) {
             ctx.drawImage(video, 0, 0, width, height);
             const imageData = ctx.getImageData(0, 0, width, height);
-            const qr = jsQR(imageData.data, width, height, { inversionAttempts: 'dontInvert' });
+            const qr = jsQR(imageData.data, width, height, { inversionAttempts: 'attemptBoth' });
             if (qr && qr.data) {
               const extracted = extractPairCodeFromQr(qr.data);
               if (extracted) {
                 stopCamera();
-                onCodeDetected(extracted);
+                onCodeDetectedRef.current(extracted);
                 return;
               }
             }
@@ -141,7 +143,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       cancelled = true;
       stopCamera();
     };
-  }, [isOpen, retrySeed, onCodeDetected]);
+  }, [isOpen, retrySeed]);
 
   if (!isOpen) return null;
 

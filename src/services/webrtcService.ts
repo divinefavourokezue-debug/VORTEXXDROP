@@ -34,9 +34,11 @@ interface ManagedPeer {
 export class WebRTCService {
   private peers = new Map<string, ManagedPeer>();
   private connectingLocks = new Map<string, Promise<void>>();
+  private signalQueues = new Map<string, Promise<void>>();
   private iceServers: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
   private hasTurnRelay = false;
   private iceLoaded = false;
+  private iceLoadPromise: Promise<{ hasTurnRelay: boolean }> | null = null;
 
   constructor(
     private localDeviceId: string,
@@ -46,20 +48,27 @@ export class WebRTCService {
 
   async loadIceServers(): Promise<{ hasTurnRelay: boolean }> {
     if (this.iceLoaded) return { hasTurnRelay: this.hasTurnRelay };
-    try {
-      const res = await fetch('/api/ice-servers');
-      if (res.ok) {
-        const data = (await res.json()) as { iceServers?: RTCIceServer[]; hasTurnRelay?: boolean };
-        if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
-          this.iceServers = data.iceServers;
+    if (this.iceLoadPromise) return this.iceLoadPromise;
+
+    this.iceLoadPromise = (async () => {
+      try {
+        const res = await fetch('/api/ice-servers');
+        if (res.ok) {
+          const data = (await res.json()) as { iceServers?: RTCIceServer[]; hasTurnRelay?: boolean };
+          if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+            this.iceServers = data.iceServers;
+          }
+          this.hasTurnRelay = Boolean(data.hasTurnRelay);
         }
-        this.hasTurnRelay = Boolean(data.hasTurnRelay);
+      } catch {
+        // Fallback to default STUN servers
       }
-    } catch {
-      // Fallback to default STUN servers
-    }
-    this.iceLoaded = true;
-    return { hasTurnRelay: this.hasTurnRelay };
+      this.iceLoaded = true;
+      this.iceLoadPromise = null;
+      return { hasTurnRelay: this.hasTurnRelay };
+    })();
+
+    return this.iceLoadPromise;
   }
 
   isTurnConfigured(): boolean {
@@ -119,7 +128,7 @@ export class WebRTCService {
     this.peers.set(remotePeerId, managed);
 
     pc.onicecandidate = ({ candidate }) => {
-      if (candidate) {
+      if (candidate && this.peers.get(remotePeerId) === managed) {
         this.signaling.send({
           type: 'signal',
           targetDeviceId: remotePeerId,
@@ -132,11 +141,12 @@ export class WebRTCService {
     };
 
     pc.onnegotiationneeded = async () => {
-      if (!managed) return;
+      if (!managed || this.peers.get(remotePeerId) !== managed) return;
+      if (pc.signalingState !== 'stable') return;
       try {
         managed.makingOffer = true;
         await pc.setLocalDescription();
-        if (pc.localDescription) {
+        if (pc.localDescription && this.peers.get(remotePeerId) === managed) {
           this.signaling.send({
             type: 'signal',
             targetDeviceId: remotePeerId,
@@ -447,7 +457,28 @@ export class WebRTCService {
     };
   }
 
-  async handleSignal(
+  handleSignal(
+    fromPeerId: string,
+    payload: {
+      kind: 'offer' | 'answer' | 'ice-candidate';
+      sdp?: RTCSessionDescriptionInit;
+      candidate?: RTCIceCandidateInit;
+    }
+  ): Promise<void> {
+    const prev = this.signalQueues.get(fromPeerId) ?? Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(() => this.processSignal(fromPeerId, payload))
+      .finally(() => {
+        if (this.signalQueues.get(fromPeerId) === next) {
+          this.signalQueues.delete(fromPeerId);
+        }
+      });
+    this.signalQueues.set(fromPeerId, next);
+    return next;
+  }
+
+  private async processSignal(
     fromPeerId: string,
     payload: {
       kind: 'offer' | 'answer' | 'ice-candidate';
@@ -461,6 +492,7 @@ export class WebRTCService {
       payload.kind === 'offer' &&
       (existing.pc.connectionState === 'failed' ||
         existing.pc.connectionState === 'closed' ||
+        existing.pc.connectionState === 'disconnected' ||
         existing.dc?.readyState === 'closed')
     ) {
       this.closePeer(fromPeerId);

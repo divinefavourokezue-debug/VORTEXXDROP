@@ -258,6 +258,7 @@ export interface SignalingIncomingMessage {
     candidate?: RTCIceCandidateInit;
   };
   devices?: NearbyDevice[];
+  reason?: 'left' | 'disconnect';
   errorCode?: string;
   message?: string;
 }

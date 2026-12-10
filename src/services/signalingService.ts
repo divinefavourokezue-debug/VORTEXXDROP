@@ -12,12 +12,17 @@ export class SignalingService {
   private reconnectAttempt = 0;
   private manuallyClosed = false;
   private pendingQueue: string[] = [];
+  private onlineListenerBound = false;
 
   connect(): void {
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
 
+    if (!this.onlineListenerBound && typeof window !== 'undefined') {
+      this.onlineListenerBound = true;
+      window.addEventListener('online', this.handleWindowOnline);
+    }
     this.manuallyClosed = false;
     this.notifyStatus('connecting');
 
@@ -73,6 +78,10 @@ export class SignalingService {
   disconnect(): void {
     this.manuallyClosed = true;
     this.stopHeartbeat();
+    if (this.onlineListenerBound && typeof window !== 'undefined') {
+      window.removeEventListener('online', this.handleWindowOnline);
+      this.onlineListenerBound = false;
+    }
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -84,13 +93,25 @@ export class SignalingService {
     this.notifyStatus('closed');
   }
 
+  private handleWindowOnline = (): void => {
+    if (this.manuallyClosed) return;
+    this.reconnectAttempt = 0;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
+      this.connect();
+    }
+  };
+
   send(msg: SignalingOutgoingMessage): void {
     const serialized = JSON.stringify(msg);
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(serialized);
     } else {
       this.pendingQueue.push(serialized);
-      if (this.pendingQueue.length > 25) {
+      if (this.pendingQueue.length > 200) {
         this.pendingQueue.shift();
       }
       if (!this.ws && !this.manuallyClosed) {

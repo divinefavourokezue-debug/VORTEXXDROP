@@ -358,13 +358,26 @@ export function useVortexxController() {
       } else if (msg.type === 'peer_left') {
         if (msg.peers) {
           const activeIds = new Set(msg.peers.map((p) => p.deviceId));
+          const isExplicitLeave = msg.reason === 'left';
+          const preservedOpenPeers: typeof msg.peers = [];
           for (const existingPeer of peersRef.current) {
             if (existingPeer.connectionMode !== 'offline-direct' && !activeIds.has(existingPeer.deviceId)) {
-              webrtc.closePeer(existingPeer.deviceId);
-              engine.handlePeerDisconnected(existingPeer.deviceId);
+              const dc = webrtc.getDataChannel(existingPeer.deviceId);
+              if (!isExplicitLeave && dc && dc.readyState === 'open') {
+                preservedOpenPeers.push({
+                  deviceId: existingPeer.deviceId,
+                  deviceName: existingPeer.deviceName,
+                  deviceType: existingPeer.deviceType,
+                  role: existingPeer.role,
+                  joinedAt: existingPeer.joinedAt,
+                });
+              } else {
+                webrtc.closePeer(existingPeer.deviceId);
+                engine.handlePeerDisconnected(existingPeer.deviceId);
+              }
             }
           }
-          syncPeersFromServer(msg.peers);
+          syncPeersFromServer([...msg.peers, ...preservedOpenPeers]);
         }
       } else if (msg.type === 'signal' && msg.fromDeviceId && msg.payload) {
         webrtc.handleSignal(msg.fromDeviceId, msg.payload);
@@ -837,7 +850,7 @@ export function useVortexxController() {
   const openReceiveView = useCallback(() => {
     setActiveView('receive');
     const hasOfflinePeers = peersRef.current.some((p) => p.connectionMode === 'offline-direct');
-    if (!isOnline || signalingStatus !== 'open') {
+    if (!isOnline) {
       if (offlinePairingRef.current.stage === 'idle') {
         void startOfflineOffer();
       }
@@ -846,7 +859,7 @@ export function useVortexxController() {
     if (!roomRef.current && !hasOfflinePeers) {
       startReceiveSession();
     }
-  }, [isOnline, signalingStatus, startReceiveSession, startOfflineOffer]);
+  }, [isOnline, startReceiveSession, startOfflineOffer]);
 
   return {
     deviceId,
