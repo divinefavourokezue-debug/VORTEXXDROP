@@ -54,6 +54,7 @@ export function useVortexxController() {
   const [lastCompletedTransfer, setLastCompletedTransfer] = useState<ActiveTransferState | null>(null);
   const [errorState, setErrorState] = useState<VortexxErrorState | null>(null);
   const [pairingLoading, setPairingLoading] = useState(false);
+  const [serverUnreachable, setServerUnreachable] = useState(false);
   const [launchPulseActive, setLaunchPulseActive] = useState(false);
   const [offlinePairing, setOfflinePairing] = useState<OfflinePairingState>({ stage: 'idle' });
 
@@ -275,16 +276,19 @@ export function useVortexxController() {
 
     const unsubStatus = signaling.onStatus((status) => {
       setSignalingStatus(status);
-      if (status === 'open' && roomRef.current) {
-        signaling.send({
-          type: 'join_room',
-          code: roomRef.current.code,
-          deviceId,
-          deviceName: settingsRef.current.deviceName,
-          deviceType,
-          role: roomRef.current.hostDeviceId === deviceId ? 'receiver' : 'peer',
-          discoverable: settingsRef.current.autoDiscovery,
-        });
+      if (status === 'open') {
+        setServerUnreachable(false);
+        if (roomRef.current) {
+          signaling.send({
+            type: 'join_room',
+            code: roomRef.current.code,
+            deviceId,
+            deviceName: settingsRef.current.deviceName,
+            deviceType,
+            role: roomRef.current.hostDeviceId === deviceId ? 'receiver' : 'peer',
+            discoverable: settingsRef.current.autoDiscovery,
+          });
+        }
       }
     });
 
@@ -450,6 +454,7 @@ export function useVortexxController() {
 
   const startReceiveSession = useCallback(() => {
     setErrorState(null);
+    setServerUnreachable(false);
     setPairingLoading(true);
     for (const p of peersRef.current) {
       if (p.connectionMode !== 'offline-direct') {
@@ -459,6 +464,11 @@ export function useVortexxController() {
     setPeers((prev) => prev.filter((p) => p.connectionMode === 'offline-direct'));
     setSelectedPeerId(null);
     setOfflinePairing({ stage: 'idle' });
+    // Wake sleeping cloud servers (e.g. Render free tier) and ensure WS connects promptly
+    void fetch('/api/health', { cache: 'no-store' }).catch(() => null);
+    if (!signalingRef.current?.isOpen()) {
+      signalingRef.current?.reconnectNow();
+    }
     signalingRef.current?.send({
       type: 'create_room',
       deviceId,
@@ -468,6 +478,55 @@ export function useVortexxController() {
       discoverable: settings.autoDiscovery,
     });
   }, [deviceId, settings.deviceName, settings.autoDiscovery, deviceType]);
+
+  // Watchdog: never leave Receive QR stuck on "Generating session..." forever
+  useEffect(() => {
+    if (!pairingLoading || room) return;
+
+    let cancelled = false;
+    const retryTimer = window.setTimeout(async () => {
+      if (cancelled || roomRef.current) return;
+      try {
+        const ac = new AbortController();
+        const abortId = window.setTimeout(() => ac.abort(), 3500);
+        const res = await fetch('/api/health', { cache: 'no-store', signal: ac.signal });
+        window.clearTimeout(abortId);
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          throw new Error('Backend signaling unavailable');
+        }
+        // Backend is alive (e.g. just finished waking up on Render) — ensure WS is open and retry room creation
+        if (!signalingRef.current?.isOpen()) {
+          signalingRef.current?.reconnectNow();
+        }
+        signalingRef.current?.send({
+          type: 'create_room',
+          deviceId,
+          deviceName: settingsRef.current.deviceName,
+          deviceType,
+          role: 'receiver',
+          discoverable: settingsRef.current.autoDiscovery,
+        });
+      } catch {
+        if (!cancelled && !roomRef.current) {
+          setServerUnreachable(true);
+          setPairingLoading(false);
+        }
+      }
+    }, 4500);
+
+    const giveUpTimer = window.setTimeout(() => {
+      if (!cancelled && !roomRef.current) {
+        setPairingLoading(false);
+      }
+    }, 11_000);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(retryTimer);
+      window.clearTimeout(giveUpTimer);
+    };
+  }, [pairingLoading, room, deviceId, deviceType]);
 
   const startOfflineOffer = useCallback(async () => {
     if (!webrtcRef.current) return;
@@ -487,7 +546,7 @@ export function useVortexxController() {
         offerToken: token,
       });
     } catch (err) {
-      setOfflinePairing({ stage: 'idle' });
+      setOfflinePairing({ stage: 'error' });
       setErrorState({
         code: 'CONNECTION_INTERRUPTED',
         title: 'Could not start offline pairing',
@@ -882,6 +941,7 @@ export function useVortexxController() {
     refreshNearby,
     turnConfigured,
     pairingLoading,
+    serverUnreachable,
     startReceiveSession,
     joinSessionByCode,
     leaveSession,

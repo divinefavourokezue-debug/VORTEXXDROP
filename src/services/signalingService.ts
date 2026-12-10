@@ -8,6 +8,7 @@ export class SignalingService {
   private messageHandlers = new Set<MessageHandler>();
   private statusHandlers = new Set<StatusHandler>();
   private reconnectTimer: number | null = null;
+  private connectTimer: number | null = null;
   private heartbeatTimer: number | null = null;
   private reconnectAttempt = 0;
   private manuallyClosed = false;
@@ -33,7 +34,19 @@ export class SignalingService {
       const ws = new WebSocket(wsUrl);
       this.ws = ws;
 
+      this.clearConnectTimer();
+      this.connectTimer = window.setTimeout(() => {
+        if (this.ws === ws && ws.readyState === WebSocket.CONNECTING) {
+          try {
+            ws.close();
+          } catch {
+            // Ignore close error on timed-out socket
+          }
+        }
+      }, 7000);
+
       ws.onopen = () => {
+        this.clearConnectTimer();
         this.reconnectAttempt = 0;
         this.notifyStatus('open');
         this.startHeartbeat();
@@ -56,10 +69,12 @@ export class SignalingService {
       };
 
       ws.onerror = () => {
+        this.clearConnectTimer();
         this.notifyStatus('error');
       };
 
       ws.onclose = () => {
+        this.clearConnectTimer();
         this.stopHeartbeat();
         this.ws = null;
         this.notifyStatus('closed');
@@ -68,6 +83,7 @@ export class SignalingService {
         }
       };
     } catch {
+      this.clearConnectTimer();
       this.notifyStatus('error');
       if (!this.manuallyClosed) {
         this.scheduleReconnect();
@@ -75,8 +91,30 @@ export class SignalingService {
     }
   }
 
+  reconnectNow(): void {
+    this.manuallyClosed = false;
+    this.reconnectAttempt = 0;
+    this.clearConnectTimer();
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws && this.ws.readyState !== WebSocket.OPEN) {
+      try {
+        this.ws.close();
+      } catch {
+        // Ignore
+      }
+      this.ws = null;
+    }
+    if (!this.ws) {
+      this.connect();
+    }
+  }
+
   disconnect(): void {
     this.manuallyClosed = true;
+    this.clearConnectTimer();
     this.stopHeartbeat();
     if (this.onlineListenerBound && typeof window !== 'undefined') {
       window.removeEventListener('online', this.handleWindowOnline);
@@ -156,9 +194,16 @@ export class SignalingService {
     }
   }
 
+  private clearConnectTimer(): void {
+    if (this.connectTimer !== null) {
+      window.clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+  }
+
   private scheduleReconnect(): void {
     if (this.reconnectTimer !== null) return;
-    const delay = Math.min(8000, 1000 * Math.pow(2, this.reconnectAttempt));
+    const delay = Math.min(4000, 800 * Math.pow(1.6, this.reconnectAttempt));
     this.reconnectAttempt += 1;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;

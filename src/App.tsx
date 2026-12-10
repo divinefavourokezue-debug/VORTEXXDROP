@@ -189,6 +189,7 @@ export default function App() {
                 room={vx.room}
                 peers={vx.peers}
                 pairingLoading={vx.pairingLoading}
+                serverUnreachable={vx.serverUnreachable}
                 offlinePairing={vx.offlinePairing}
                 activeIncoming={vx.activeIncoming}
                 activeOutgoing={vx.activeOutgoing}

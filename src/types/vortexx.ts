@@ -15,7 +15,14 @@ export type ConnectionPhase =
   | 'error';
 
 export interface OfflinePairingState {
-  stage: 'idle' | 'generating_offer' | 'offer_ready' | 'generating_answer' | 'answer_ready' | 'finalizing';
+  stage:
+    | 'idle'
+    | 'generating_offer'
+    | 'offer_ready'
+    | 'generating_answer'
+    | 'answer_ready'
+    | 'finalizing'
+    | 'error';
   tempPeerId?: string;
   offerToken?: string;
   answerToken?: string;

@@ -35,6 +35,7 @@ interface ReceiveViewProps {
   room: RoomSessionInfo | null;
   peers: PeerDevice[];
   pairingLoading: boolean;
+  serverUnreachable: boolean;
   offlinePairing: OfflinePairingState;
   activeIncoming: ActiveTransferState | null;
   activeOutgoing: ActiveTransferState | null;
@@ -64,6 +65,7 @@ export const ReceiveView: React.FC<ReceiveViewProps> = ({
   room,
   peers,
   pairingLoading,
+  serverUnreachable,
   offlinePairing,
   activeIncoming,
   activeOutgoing,
@@ -94,10 +96,10 @@ export const ReceiveView: React.FC<ReceiveViewProps> = ({
   const [remainingMinutes, setRemainingMinutes] = useState<number>(45);
 
   useEffect(() => {
-    if (!isOnline) {
+    if (!isOnline || serverUnreachable) {
       setPairTab('offline');
     }
-  }, [isOnline]);
+  }, [isOnline, serverUnreachable]);
 
   useEffect(() => {
     if (pairTab === 'offline' && offlinePairing.stage === 'idle') {
@@ -354,10 +356,42 @@ export const ReceiveView: React.FC<ReceiveViewProps> = ({
           {pairTab === 'online' ? (
             <>
               <div className="my-7 flex items-center justify-center">
-                {pairingLoading || !room ? (
-                  <div className="flex h-56 w-56 flex-col items-center justify-center gap-3 rounded-2xl border border-slate-300 bg-[#F7F9FC]">
+                {pairingLoading ? (
+                  <div className="flex w-64 flex-col items-center justify-center gap-3 rounded-2xl border border-slate-300 bg-[#F7F9FC] p-5 text-center">
                     <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#1D4ED8] border-t-transparent" />
-                    <span className="text-xs font-bold italic text-[#0B1F4D]">Generating session...</span>
+                    <span className="text-xs font-bold italic text-[#0B1F4D]">
+                      {signalingOpen ? 'Generating session...' : 'Waking up server & connecting...'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPairTab('offline')}
+                      className="mt-1 rounded-lg border border-[#DC2626]/30 bg-[#FEF2F2] px-3 py-1.5 text-[11px] font-bold italic text-[#DC2626] hover:bg-[#FEE2E2] transition-colors"
+                    >
+                      Use Direct Wi-Fi QR instead
+                    </button>
+                  </div>
+                ) : !room ? (
+                  <div className="flex w-64 flex-col items-center justify-center gap-3 rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2]/60 p-5 text-center">
+                    <WifiOff className="h-7 w-7 text-[#DC2626]" aria-hidden="true" />
+                    <p className="text-xs font-bold italic text-[#0B1F4D]">
+                      Could not reach online pairing server yet.
+                    </p>
+                    <div className="flex flex-col gap-2 w-full">
+                      <button
+                        type="button"
+                        onClick={onStartNewSession}
+                        className="min-h-[38px] w-full rounded-xl bg-[#1D4ED8] px-3 py-1.5 text-xs font-bold italic text-white hover:bg-[#1E40AF] transition-colors"
+                      >
+                        Retry Online QR
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPairTab('offline')}
+                        className="min-h-[38px] w-full rounded-xl bg-[#DC2626] px-3 py-1.5 text-xs font-bold italic text-white hover:bg-[#B91C1C] transition-colors"
+                      >
+                        Use Direct Wi-Fi QR
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div className="rounded-3xl border-2 border-[#1D4ED8]/25 bg-white p-4 shadow-lg shadow-blue-900/10">
@@ -408,7 +442,21 @@ export const ReceiveView: React.FC<ReceiveViewProps> = ({
           ) : (
             <div className="mt-5 w-full space-y-5">
               <div className="flex items-center justify-center">
-                {offlinePairing.stage === 'generating_offer' ||
+                {offlinePairing.stage === 'error' ? (
+                  <div className="flex w-64 flex-col items-center justify-center gap-3 rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2]/60 p-5 text-center">
+                    <WifiOff className="h-7 w-7 text-[#DC2626]" aria-hidden="true" />
+                    <p className="text-xs font-bold italic text-[#0B1F4D]">
+                      Could not prepare direct pairing QR on this browser.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={onStartOfflineOffer}
+                      className="min-h-[38px] rounded-xl bg-[#DC2626] px-4 py-1.5 text-xs font-bold italic text-white hover:bg-[#B91C1C] transition-colors"
+                    >
+                      Retry Direct QR
+                    </button>
+                  </div>
+                ) : offlinePairing.stage === 'generating_offer' ||
                 offlinePairing.stage === 'finalizing' ||
                 !offlinePairing.offerToken ? (
                   <div className="flex h-56 w-56 flex-col items-center justify-center gap-3 rounded-2xl border border-slate-300 bg-[#F7F9FC]">

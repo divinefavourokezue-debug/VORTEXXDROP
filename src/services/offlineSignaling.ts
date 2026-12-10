@@ -57,12 +57,18 @@ function base64UrlToHexFingerprint(compact: string): string {
 async function deflateRaw(input: Uint8Array): Promise<Uint8Array | null> {
   if (typeof CompressionStream === 'undefined') return null;
   try {
-    const cs = new CompressionStream('deflate-raw');
-    const writer = cs.writable.getWriter();
-    await writer.write(input as unknown as BufferSource);
-    await writer.close();
-    const buf = await new Response(cs.readable).arrayBuffer();
-    return new Uint8Array(buf);
+    const work = (async () => {
+      const cs = new CompressionStream('deflate-raw');
+      const writer = cs.writable.getWriter();
+      await writer.write(input as unknown as BufferSource);
+      await writer.close();
+      const buf = await new Response(cs.readable).arrayBuffer();
+      return new Uint8Array(buf);
+    })();
+    const timeout = new Promise<null>((resolve) => {
+      setTimeout(() => resolve(null), 600);
+    });
+    return await Promise.race([work, timeout]);
   } catch {
     return null;
   }
