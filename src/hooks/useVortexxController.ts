@@ -464,8 +464,18 @@ export function useVortexxController() {
     setPeers((prev) => prev.filter((p) => p.connectionMode === 'offline-direct'));
     setSelectedPeerId(null);
     setOfflinePairing({ stage: 'idle' });
-    // Wake sleeping cloud servers (e.g. Render free tier) and ensure WS connects promptly
-    void fetch('/api/health', { cache: 'no-store' }).catch(() => null);
+    // Wake sleeping cloud servers (e.g. Render free tier) and detect static-only hosting immediately
+    void fetch('/api/health', { cache: 'no-store' })
+      .then((res) => {
+        const ct = res.headers.get('content-type') || '';
+        const isStaticOrigin =
+          res.status === 404 || (res.ok && !ct.includes('application/json'));
+        if (isStaticOrigin && !roomRef.current) {
+          setServerUnreachable(true);
+          setPairingLoading(false);
+        }
+      })
+      .catch(() => null);
     if (!signalingRef.current?.isOpen()) {
       signalingRef.current?.reconnectNow();
     }
