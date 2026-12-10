@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --vx-blue: #1D4ED8;
+    --vx-navy: #0B1F4D;
+    --vx-red: #DC2626;
+    --vx-crimson: #991B1B;
+    --vx-canvas: #F7F9FC;
+    --vx-surface: #FFFFFF;
+  }
+
+  [data-accent="cyan-pulse"] {
+    --vx-blue: #0F2D6B;
+    --vx-red: #B91C1C;
+  }
+
+  [data-accent="deep-indigo"] {
+    --vx-blue: #1E40AF;
+    --vx-red: #E11D48;
+  }
+
+  ::selection {
+    background-color: rgba(220, 38, 38, 0.16);
+    color: #991B1B;
+  }
+
+  html {
+    font-family: 'Source Serif 4', Georgia, Cambria, 'Times New Roman', serif;
+    font-style: italic;
+    font-weight: 700;
+    background-color: #F7F9FC;
+    color: #0B1F4D;
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body, button, input, select, textarea {
+    font-family: 'Source Serif 4', Georgia, Cambria, 'Times New Roman', serif;
+    font-style: italic;
+    font-weight: 700;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Playfair Display', Georgia, Cambria, 'Times New Roman', serif;
+    font-style: italic;
+    font-weight: 800;
+    text-wrap: balance;
+  }
+
+  .font-mono-tabular {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-style: italic;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes vx-orbit-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes vx-orbit-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes vx-radar-wave {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+.vx-orbit-slow {
+  animation: vx-orbit-slow 18s linear infinite;
+}
+
+.vx-orbit-reverse {
+  animation: vx-orbit-reverse 12s linear infinite;
+}
+
+.vx-radar-wave {
+  animation: vx-radar-wave 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vx-orbit-slow,
+  .vx-orbit-reverse,
+  .vx-radar-wave {
+    animation: none !important;
+  }
+}
+
+[data-reduced-motion="true"] .vx-orbit-slow,
+[data-reduced-motion="true"] .vx-orbit-reverse,
+[data-reduced-motion="true"] .vx-radar-wave {
+  animation: none !important;
+}

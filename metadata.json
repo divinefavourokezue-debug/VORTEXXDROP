@@ -1,0 +1,6 @@
+{
+  "name": "VORTEXX DROP",
+  "description": "Move anything. Anywhere. Instantly. Cross-device peer-to-peer file sharing platform powered by WebRTC.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
